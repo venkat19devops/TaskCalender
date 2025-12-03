@@ -29,9 +29,18 @@ interface ResizingTask {
   edge: 'start' | 'end';
 }
 
+interface TaskSegment {
+  row: number;
+  colStart: number;
+  colEnd: number;
+  width: number;
+  left: number;
+  isFirstRow: boolean;
+  isLastRow: boolean;
+}
+
 // --- Constants & Utilities ---
 
-// Map categories to the custom CSS classes provided
 const CategoryColors: Record<TaskCategory, string> = {
   'To Do': 'task-todo',
   'In Progress': 'task-inprogress',
@@ -41,9 +50,7 @@ const CategoryColors: Record<TaskCategory, string> = {
 
 const WeekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// Utility function to get the 42 days for the calendar view
 const getCalendarDays = (date: Date) => {
-  // Start the week on Sunday (weekStartsOn: 0)
   const start = startOfWeek(startOfMonth(date), { weekStartsOn: 0 });
   const end = endOfWeek(endOfMonth(date), { weekStartsOn: 0 });
   return eachDayOfInterval({ start, end });
@@ -54,7 +61,11 @@ const getCalendarDays = (date: Date) => {
 const App = () => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [dragSelection, setDragSelection] = useState<DragSelection>({ startDate: null, endDate: null, isSelecting: false });
+  const [dragSelection, setDragSelection] = useState<DragSelection>({ 
+    startDate: null, 
+    endDate: null, 
+    isSelecting: false 
+  });
   const [showModal, setShowModal] = useState(false);
   const [newTaskName, setNewTaskName] = useState('');
   const [newTaskCategory, setNewTaskCategory] = useState<TaskCategory>('To Do');
@@ -66,13 +77,9 @@ const App = () => {
 
   const calendarRef = useRef<HTMLDivElement>(null);
 
-  // 42 days array for the grid
   const days = getCalendarDays(currentDate);
-
-  // Month name display using date-fns format
   const monthYearDisplay = format(currentDate, 'MMMM yyyy');
 
-  // Load initial (mock) tasks on mount
   useEffect(() => {
     const today = new Date();
     const mockTasks: Task[] = [
@@ -84,19 +91,15 @@ const App = () => {
     setTasks(mockTasks);
   }, []);
 
-  // Filter tasks based on state
   const filteredTasks = tasks.filter(task => {
-    // 1. Search Query Filter
     if (searchQuery && !task.name.toLowerCase().includes(searchQuery.toLowerCase())) {
       return false;
     }
 
-    // 2. Category Filter
     if (categoryFilters.length > 0 && !categoryFilters.includes(task.category)) {
       return false;
     }
 
-    // 3. Time Filter
     if (timeFilter) {
       const today = startOfDay(new Date());
       let weeks = 0;
@@ -106,7 +109,6 @@ const App = () => {
 
       const filterEndDate = endOfDay(addDays(today, weeks - 1));
 
-      // Task must start (or end) within the filter range
       if (task.startDate > filterEndDate) {
         return false;
       }
@@ -115,11 +117,7 @@ const App = () => {
     return true;
   });
 
-  /**
-   * Calculates the position (grid cell indices) for a task on the calendar grid.
-   */
   const getTaskPosition = useCallback((task: Task) => {
-    // Finds the index of the day in the 42-day grid array
     const startIndex = days.findIndex(d => isSameDay(d, task.startDate));
     const endIndex = days.findIndex(d => isSameDay(d, task.endDate));
 
@@ -133,17 +131,12 @@ const App = () => {
     return { startRow, endRow, startCol, endCol, startIndex, endIndex };
   }, [days]);
 
-  /**
-   * Calculates the non-overlapping layer (z-index essentially) for each task.
-   * This is crucial for rendering multiple tasks in one day cell.
-   */
   const calculateTaskLayers = () => {
     const taskLayers: Record<string, number> = {};
-    const dateOccupied: Record<string, number[]> = {}; // Stores layers used for a given date (date string -> layer[])
-    const maxLayersPerCell: Record<string, number> = {}; // Stores the maximum number of layers needed in any cell
+    const dateOccupied: Record<string, number[]> = {};
+    const maxLayersPerCell: Record<string, number> = {};
 
-    // Sort tasks by length descending so longer tasks are placed first, minimizing overlap issues
-    const sortedTasks = filteredTasks.sort((a, b) =>
+    const sortedTasks = [...filteredTasks].sort((a, b) =>
       differenceInCalendarDays(b.endDate, b.startDate) - differenceInCalendarDays(a.endDate, a.startDate)
     );
 
@@ -157,10 +150,9 @@ const App = () => {
       while (!foundLayer) {
         let canUseLayer = true;
 
-        // Check every day the task spans
         for (let i = pos.startIndex; i <= pos.endIndex; i++) {
           const date = days[i];
-          const dateKey = format(date, 'yyyy-MM-dd'); // Use date-fns for key
+          const dateKey = format(date, 'yyyy-MM-dd');
 
           if (!dateOccupied[dateKey]) dateOccupied[dateKey] = [];
 
@@ -171,7 +163,6 @@ const App = () => {
         }
 
         if (canUseLayer) {
-          // Reserve the layer for all spanned days
           for (let i = pos.startIndex; i <= pos.endIndex; i++) {
             const date = days[i];
             const dateKey = format(date, 'yyyy-MM-dd');
@@ -179,7 +170,6 @@ const App = () => {
             if (!dateOccupied[dateKey]) dateOccupied[dateKey] = [];
             dateOccupied[dateKey].push(layer);
 
-            // Update max layers for cell height calculation
             maxLayersPerCell[dateKey] = Math.max(maxLayersPerCell[dateKey] || 0, layer + 1);
           }
           taskLayers[task.id] = layer;
@@ -193,10 +183,7 @@ const App = () => {
     return { taskLayers, maxLayersPerCell };
   };
 
-  // --- Handlers ---
-
   const handleMouseDown = (date: Date) => {
-    // Prevent starting a new selection if already dragging/resizing a task
     if (draggingTask || resizingTask) return;
 
     setDragSelection({
@@ -210,30 +197,25 @@ const App = () => {
     if (dragSelection.isSelecting && dragSelection.startDate) {
       setDragSelection(prev => ({ ...prev, endDate: date }));
     }
-    // Handle resizing on mouse enter
     if (resizingTask) {
       handleResize(date);
     }
   };
 
   const handleMouseUp = () => {
-    // 1. Finalize Drag Selection (New Task Creation)
     if (dragSelection.isSelecting && dragSelection.startDate && dragSelection.endDate) {
       const { startDate, endDate } = dragSelection;
 
-      // Only show modal if a valid selection range exists (more than 0 days)
       if (differenceInCalendarDays(startDate, endDate) !== 0 || isSameDay(startDate, endDate)) {
         setShowModal(true);
       }
       setDragSelection(prev => ({ ...prev, isSelecting: false }));
     }
 
-    // 2. Finalize Task Dragging
     if (draggingTask) {
       setDraggingTask(null);
     }
 
-    // 3. Finalize Task Resizing
     if (resizingTask) {
       setResizingTask(null);
     }
@@ -242,9 +224,10 @@ const App = () => {
   const createTask = () => {
     if (!newTaskName.trim() || !dragSelection.startDate || !dragSelection.endDate) return;
 
-    // Ensure start is before or equal to end, regardless of drag direction
-    const start = dragSelection.startDate < dragSelection.endDate ? startOfDay(dragSelection.startDate) : startOfDay(dragSelection.endDate);
-    const end = dragSelection.startDate < dragSelection.endDate ? endOfDay(dragSelection.endDate) : endOfDay(dragSelection.startDate);
+    const start = dragSelection.startDate < dragSelection.endDate ? 
+      startOfDay(dragSelection.startDate) : startOfDay(dragSelection.endDate);
+    const end = dragSelection.startDate < dragSelection.endDate ? 
+      endOfDay(dragSelection.endDate) : endOfDay(dragSelection.startDate);
 
     const newTask: Task = {
       id: Date.now().toString(),
@@ -262,33 +245,26 @@ const App = () => {
   };
 
   const handleTaskDragStart = (task: Task, e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent cell selection from starting
+    e.stopPropagation();
     setDraggingTask(task);
   };
 
   const handleTaskDrop = (date: Date) => {
     if (!draggingTask) return;
 
-    // Calculate the duration of the task in full days
     const durationDays = differenceInCalendarDays(draggingTask.endDate, draggingTask.startDate);
-
-    // New start date is the date of the cell dropped onto
     const newStartDate = startOfDay(date);
-
-    // Calculate the new end date
     const newEndDate = endOfDay(addDays(newStartDate, durationDays));
 
-    // Update tasks state
     setTasks(tasks.map(t =>
       t.id === draggingTask.id ?
         { ...t, startDate: newStartDate, endDate: newEndDate } :
         t
     ));
-    // NOTE: setDraggingTask(null) is done in handleMouseUp
   };
 
   const handleResizeStart = (task: Task, edge: 'start' | 'end', e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent drag selection
+    e.stopPropagation();
     setResizingTask({ task, edge });
   };
 
@@ -299,15 +275,13 @@ const App = () => {
 
     if (edge === 'start') {
       const newStart = startOfDay(date);
-      // Ensure new start date is not after the current end date
       if (newStart <= task.endDate) {
         setTasks(tasks.map(t =>
           t.id === task.id ? { ...t, startDate: newStart } : t
         ));
       }
-    } else { // edge === 'end'
+    } else {
       const newEnd = endOfDay(date);
-      // Ensure new end date is not before the current start date
       if (newEnd >= task.startDate) {
         setTasks(tasks.map(t =>
           t.id === task.id ? { ...t, endDate: newEnd } : t
@@ -321,42 +295,31 @@ const App = () => {
   };
 
   const toggleCategoryFilter = (category: TaskCategory) => {
-    setCategoryFilters(prev => prev.includes(category) ? prev.filter(c => c !== category) : [...prev, category]);
+    setCategoryFilters(prev => 
+      prev.includes(category) ? prev.filter(c => c !== category) : [...prev, category]
+    );
   };
 
   const isDateSelected = (date: Date) => {
     if (!dragSelection.startDate || !dragSelection.endDate) return false;
 
-    // Ensure start and end are in correct order for comparison
-    const start = dragSelection.startDate < dragSelection.endDate ? dragSelection.startDate : dragSelection.endDate;
-    const end = dragSelection.startDate < dragSelection.endDate ? dragSelection.endDate : dragSelection.startDate;
+    const start = dragSelection.startDate < dragSelection.endDate ? 
+      dragSelection.startDate : dragSelection.endDate;
+    const end = dragSelection.startDate < dragSelection.endDate ? 
+      dragSelection.endDate : dragSelection.startDate;
 
-    // Use date-fns for range check
     return isWithinInterval(date, { start: startOfDay(start), end: endOfDay(end) });
   };
 
-  const goToPreviousMonth = () => {
-    setCurrentDate(subMonths(currentDate, 1));
-  };
+  const goToPreviousMonth = () => setCurrentDate(subMonths(currentDate, 1));
+  const goToNextMonth = () => setCurrentDate(addMonths(currentDate, 1));
+  const goToToday = () => setCurrentDate(new Date());
 
-  const goToNextMonth = () => {
-    setCurrentDate(addMonths(currentDate, 1));
-  };
-
-  const goToToday = () => {
-    setCurrentDate(new Date());
-  };
-
-  // Calculate task layers and cell height
   const { taskLayers, maxLayersPerCell } = calculateTaskLayers();
   const maxTasksInAnyCell = Math.max(...Object.values(maxLayersPerCell), 1);
   const baseCellHeight = 100;
-  // Dynamic height for task bars to fit in the cell
   const taskHeight = Math.min(28, Math.max(16, (baseCellHeight - 30) / maxTasksInAnyCell));
-  // Dynamic cell height to accommodate all tasks plus padding
   const cellHeight = Math.max(baseCellHeight, 40 + (maxTasksInAnyCell * (taskHeight + 2)));
-
-  // --- Rendering Functions ---
 
   const renderTaskBar = (task: Task) => {
     const pos = getTaskPosition(task);
@@ -366,14 +329,12 @@ const App = () => {
     const isDragging = draggingTask?.id === task.id;
     const layer = taskLayers[task.id] || 0;
 
-    const segments = [];
-    // A task might span multiple rows (weeks)
+    const segments: TaskSegment[] = [];
+    
     for (let row = startRow; row <= endRow; row++) {
       const isFirstRow = row === startRow;
       const isLastRow = row === endRow;
-      // Start column is the task's start column for the first row, otherwise 0 (Sunday)
       const colStart = isFirstRow ? startCol : 0;
-      // End column is the task's end column for the last row, otherwise 6 (Saturday)
       const colEnd = isLastRow ? endCol : 6;
 
       const totalColsInRow = colEnd - colStart + 1;
@@ -391,7 +352,6 @@ const App = () => {
       });
     }
 
-    // Render each segment of the task bar
     return segments.map((segment, segIndex) => (
       <div
         key={`${task.id}-${segIndex}`}
@@ -401,22 +361,18 @@ const App = () => {
           ${segment.isLastRow && !segment.isFirstRow ? 'task-rounded-right' : ''}
         `}
         style={{
-          // Task positioning logic:
-          // Task is offset by header height (40px) + layer offset (layer * (taskHeight + 2px margin))
           top: `${segment.row * cellHeight + 150 + (layer * (taskHeight + 2))}px`,
           left: `${segment.left}%`,
           width: `${segment.width - 3}%`,
           height: `${taskHeight}px`,
-          fontSize: `${Math.max(10, taskHeight - 8)}px`, // Dynamic font size
-          padding: '0 0.5rem', // Apply padding for visual comfort
+          fontSize: `${Math.max(10, taskHeight - 8)}px`,
+          padding: '0 0.5rem',
         }}
         onMouseDown={(e) => handleTaskDragStart(task, e)}
         title={`${task.name} (${format(task.startDate, 'MMM d')} - ${format(task.endDate, 'MMM d')})`}
       >
-        {/* Only show name and resize handle on the first segment (leftmost part) */}
         {segment.isFirstRow && (
           <>
-            {/* Left Resize Handle */}
             <div
               className="task-resize-handle task-resize-left"
               onMouseDown={(e) => handleResizeStart(task, 'start', e)}
@@ -428,10 +384,8 @@ const App = () => {
           </>
         )}
 
-        {/* Only show delete and resize handle on the last segment (rightmost part) */}
         {segment.isLastRow && (
           <>
-            {/* Delete Button */}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -446,7 +400,6 @@ const App = () => {
               <Trash2 size={12} style={{ color: 'white' }} />
             </button>
 
-            {/* Right Resize Handle */}
             <div
               className="task-resize-handle task-resize-right"
               onMouseDown={(e) => handleResizeStart(task, 'end', e)}
@@ -460,38 +413,28 @@ const App = () => {
     ));
   };
 
-
   return (
     <div className="app-container">
-      
       <div className="app-wrapper">
-        {/* Header and Controls */}
         <header className="header">
           <div className="header-left">
             <Calendar className="calendar-icon" />
             <h1 className="title">Task Planner</h1>
           </div>
           <div className="header-right">
-            <button
-              onClick={goToToday}
-              className="today-btn"
-            >
+            <button onClick={goToToday} className="today-btn">
               Today
             </button>
           </div>
         </header>
 
-        {/* Main Content Area */}
         <div className="main-grid">
-
-          {/* Sidebar: Search, Filters, Summary */}
           <aside className="filters-panel">
             <h2 className="text-xl font-bold text-gray-700 mb-4 border-b pb-2">Filters & Summary</h2>
 
-            {/* Search */}
             <div className="filter-section">
               <label className="filter-label">
-               
+                <Search className="search-icon" style={{ left: '0.75rem' }} /> Search Tasks
               </label>
               <div className="search-wrapper">
                 <input
@@ -503,7 +446,7 @@ const App = () => {
                   style={{ paddingLeft: '2.5rem' }}
                 />
                 {searchQuery && (
-                   <button
+                  <button
                     onClick={() => setSearchQuery('')}
                     className="search-clear-btn"
                   >
@@ -513,7 +456,6 @@ const App = () => {
               </div>
             </div>
 
-            {/* Categories Filter */}
             <div className="filter-section">
               <h3 className="filter-label">Categories</h3>
               <div className="checkbox-group">
@@ -525,13 +467,12 @@ const App = () => {
                       onChange={() => toggleCategoryFilter(category)}
                       className="checkbox-input"
                     />
-                    <span className="category-text" style={{ color: CategoryColors[category] }}>{category}</span>
+                    <span className="category-text">{category}</span>
                   </label>
                 ))}
               </div>
             </div>
 
-            {/* Time Range Filter */}
             <div className="filter-section">
               <h3 className="filter-label">Time Range</h3>
               <div className="checkbox-group">
@@ -564,7 +505,6 @@ const App = () => {
               </div>
             </div>
 
-            {/* Clear Filters Button */}
             {(categoryFilters.length > 0 || timeFilter || searchQuery) && (
               <button
                 onClick={() => {
@@ -578,7 +518,6 @@ const App = () => {
               </button>
             )}
 
-            {/* Summary */}
             <div className="summary-card">
               <h3 className="summary-title">Summary</h3>
               <div className="summary-content">
@@ -588,7 +527,6 @@ const App = () => {
             </div>
           </aside>
 
-          {/* Calendar Grid */}
           <div className="calendar-section">
             <div className="calendar-nav-controls">
               <button onClick={goToPreviousMonth} className="nav-btn">
@@ -606,19 +544,17 @@ const App = () => {
               onMouseUp={handleMouseUp}
               onMouseLeave={handleMouseUp}
             >
-              {/* Day Names Header */}
               {WeekDays.map(day => (
                 <div key={day} className="day-header">
                   {day}
                 </div>
               ))}
 
-              {/* Calendar Cells */}
               {days.map((date, index) => {
                 const isCurrentMonth = date.getMonth() === currentDate.getMonth();
                 const isToday = isSameDay(date, new Date());
                 const isSelected = isDateSelected(date);
-                const dayOfWeek = getDay(date); // 0 (Sun) to 6 (Sat)
+                const dayOfWeek = getDay(date);
 
                 return (
                   <div
@@ -631,7 +567,6 @@ const App = () => {
                     style={{
                       minHeight: `${cellHeight}px`,
                       height: `${cellHeight}px`,
-                      // Apply border-right styling based on its column position
                       borderRight: dayOfWeek === 6 ? 'none' : '1px solid #e5e7eb',
                       backgroundColor: dayOfWeek === 0 || dayOfWeek === 6 ? '#f9fafb' : isCurrentMonth ? 'white' : '#f9fafb',
                     }}
@@ -653,16 +588,13 @@ const App = () => {
                 );
               })}
 
-              {/* Task Bars Overlay */}
-              {filteredTasks.map(renderTaskBar)}
+              {filteredTasks.map(task => renderTaskBar(task))}
             </div>
           </div>
         </div>
       </div>
 
-
-      {/* Modal for Creating New Task */}
-      {showModal && (
+      {showModal && dragSelection.startDate && dragSelection.endDate && (
         <div className="modal-overlay">
           <div className="modal-content">
             <h3 className="modal-title">Create New Task</h3>
@@ -670,9 +602,7 @@ const App = () => {
             <div className="mb-4 text-sm text-gray-600 bg-indigo-50 p-3 rounded-lg">
               <p>
                 Selected Range: <span className="font-semibold text-indigo-700">
-                  {dragSelection.startDate && dragSelection.endDate && (
-                    `${format(dragSelection.startDate, 'MMM d, yyyy')} - ${format(dragSelection.endDate, 'MMM d, yyyy')}`
-                  )}
+                  {`${format(dragSelection.startDate, 'MMM d, yyyy')} - ${format(dragSelection.endDate, 'MMM d, yyyy')}`}
                 </span>
               </p>
             </div>
@@ -705,7 +635,6 @@ const App = () => {
               </select>
             </div>
 
-            {/* Modal Actions */}
             <div className="modal-actions">
               <button
                 onClick={() => {
